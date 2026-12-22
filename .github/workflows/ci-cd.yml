@@ -56,7 +56,6 @@ jobs:
 
           Set-Location $vcpkgRoot
 
-          # Corrige o endereco antigo do 7-Zip, caso exista nesta versao do vcpkg.
           $toolsXml = Join-Path $vcpkgRoot "scripts\vcpkgTools.xml"
 
           if (Test-Path $toolsXml) {
@@ -140,7 +139,8 @@ jobs:
 
           $headers = @(
             "boost\system\config.hpp",
-            "boost\asio\io_service.hpp"
+            "boost\asio.hpp",
+            "boost\beast.hpp"
           )
 
           foreach ($header in $headers) {
