@@ -23,11 +23,12 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      # PREPARACAO DO VCPKG
+      # PREPARACAO DO VCPKG ATUALIZADO
       - name: Download and prepare vcpkg
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
 
           if (Test-Path $vcpkgRoot) {
@@ -42,11 +43,15 @@ jobs:
 
           Set-Location $vcpkgRoot
 
-          git checkout 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
+          Write-Host "Atualizando ferramentas do vcpkg..."
+
+          git pull origin master
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao selecionar a versao do vcpkg."
+            throw "Falha ao atualizar o vcpkg."
           }
+
+          Write-Host "Preparando vcpkg..."
 
           .\bootstrap-vcpkg.bat -disableMetrics
 
@@ -54,40 +59,7 @@ jobs:
             throw "Falha ao preparar o vcpkg."
           }
 
-      # DOWNLOAD DO 7-ZIP 21.07
-      - name: Download legacy 7zip for vcpkg
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $ProgressPreference = "SilentlyContinue"
-
-          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
-          $downloads = Join-Path $vcpkgRoot "downloads"
-          $archive = Join-Path $downloads "7z2107-extra.7z"
-
-          New-Item -ItemType Directory -Force -Path $downloads | Out-Null
-
-          Write-Host "Baixando 7-Zip 21.07..."
-
-          Invoke-WebRequest `
-            -Uri "https://downloads.sourceforge.net/project/sevenzip/7-Zip/21.07/7z2107-extra.7z" `
-            -OutFile $archive `
-            -MaximumRedirection 10 `
-            -UserAgent "Mozilla/5.0"
-
-          if (!(Test-Path $archive)) {
-            throw "Arquivo 7-Zip nao encontrado."
-          }
-
-          $file = Get-Item $archive
-
-          if ($file.Length -lt 100000) {
-            throw "O download do 7-Zip parece incompleto."
-          }
-
-          Write-Host "Arquivo baixado: $($file.Length) bytes"
-
-          Write-Host "7-Zip preparado no cache do vcpkg."
+          Write-Host "Vcpkg preparado com sucesso!"
 
       # INSTALACAO DAS DEPENDENCIAS
       - name: Install dependencies
@@ -123,13 +95,17 @@ jobs:
             "liblzma"
           )
 
+          Write-Host "Instalando dependencias..."
+
           & $vcpkg install @packages --triplet=x86-windows-static
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao instalar as dependencias."
           }
 
-      # INTEGRACAO DO VCPKG
+          Write-Host "Dependencias instaladas!"
+
+      # INTEGRACAO DO VCPKG COM VISUAL STUDIO
       - name: Integrate vcpkg
         shell: pwsh
         run: |
@@ -147,6 +123,7 @@ jobs:
         shell: pwsh
         run: |
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+
           $boostHeader = Join-Path $vcpkgRoot "installed\x86-windows-static\include\boost\system\config.hpp"
 
           Write-Host "Verificando Boost..."
