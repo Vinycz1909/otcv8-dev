@@ -51,7 +51,7 @@ jobs:
     - name: Upload binaries
       uses: 'actions/upload-artifact@v4'
       with:
-        name: Download-binaries
+        name: Download-Windows
         path: |
           otclient_gl.exe
           otclient_dx.exe
@@ -98,7 +98,7 @@ jobs:
     - name: Upload binaries
       uses: 'actions/upload-artifact@v4'
       with:
-        name: Download-binaries
+        name: Download-Android
         path: |
           otclientv8.apk
         if-no-files-found: error
@@ -146,10 +146,10 @@ jobs:
     - name: Upload otclient
       uses: actions/upload-artifact@v4
       with:
-        name: Download-binaries
-        path: |
-          ${{ runner.workspace }}/build/otclient_mac
-        if-no-files-found: error
+name: Download-Mac
+path: |
+  ${{ runner.workspace }}/build/otclient_mac
+if-no-files-found: error
 
   Linux:
     name: Build linux version
@@ -194,7 +194,7 @@ jobs:
     - name: Upload otclient
       uses: actions/upload-artifact@v4
       with:
-        name: Download-binaries
-        path: |
-          ${{ runner.workspace }}/build/otclient_linux
-        if-no-files-found: error
+      name: Download-Linux
+path: |
+  ${{ runner.workspace }}/build/otclient_linux
+if-no-files-found: error
