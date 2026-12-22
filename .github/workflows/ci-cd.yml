@@ -1,4 +1,3 @@
-
 name: Build NTO Avus OTCv8
 
 on:
@@ -57,26 +56,56 @@ jobs:
       - name: Integrate vcpkg
         shell: pwsh
         run: |
-          $vcpkg = Join-Path $env:RUNNER_TEMP "vcpkg\vcpkg.exe"
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+          $vcpkg = Join-Path $vcpkgRoot "vcpkg.exe"
+
           & $vcpkg integrate install
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao integrar o vcpkg."
           }
 
+      - name: Verify Boost installation
+        shell: pwsh
+        run: |
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+          $boostHeader = Join-Path $vcpkgRoot "installed\x86-windows-static\include\boost\system\config.hpp"
+
+          Write-Host "Verificando instalacao do Boost..."
+          Write-Host "Vcpkg: $vcpkgRoot"
+
+          if (!(Test-Path $boostHeader)) {
+            Write-Host "Cabecalho do Boost nao encontrado."
+            $installed = Join-Path $vcpkgRoot "installed"
+
+            if (Test-Path $installed) {
+              Get-ChildItem $installed -Recurse -Filter config.hpp -ErrorAction SilentlyContinue |
+                Select-Object -First 20 -ExpandProperty FullName
+            }
+
+            throw "O Boost nao foi instalado corretamente para x86-windows-static."
+          }
+
+          Write-Host "Boost encontrado com sucesso!"
+
       - name: Compile DirectX and OpenGL
         timeout-minutes: 90
         shell: pwsh
         run: |
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+          $installedDir = Join-Path $vcpkgRoot "installed"
+
           Set-Location vc16
 
-          MSBuild.exe /m /property:Configuration=DirectX /p:BUILD_REVISION=${{ github.run_number }}
+          Write-Host "Compilando DirectX..."
+          MSBuild.exe /m /property:Configuration=DirectX /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao DirectX."
           }
 
-          MSBuild.exe /m /property:Configuration=OpenGL /p:BUILD_REVISION=${{ github.run_number }}
+          Write-Host "Compilando OpenGL..."
+          MSBuild.exe /m /property:Configuration=OpenGL /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao OpenGL."
