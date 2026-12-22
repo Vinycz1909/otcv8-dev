@@ -1,3 +1,4 @@
+
 name: Build NTO Avus OTCv8
 
 on:
@@ -8,7 +9,6 @@ on:
   workflow_dispatch:
 
 jobs:
-
   Windows:
     name: Build Windows version
     runs-on: windows-2022
@@ -23,35 +23,71 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Setup and install vcpkg
-        uses: lukka/run-vcpkg@v10
-        with:
-          vcpkgDirectory: '${{ runner.temp }}/vcpkg'
-          vcpkgTriplet: x86-windows-static
-          vcpkgGitCommitId: 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
-          doNotCache: true
-          vcpkgArguments: >
-            boost-iostreams
-            boost-asio
-            boost-beast
-            boost-system
-            boost-variant
-            boost-lockfree
-            boost-process
-            boost-program-options
-            boost-uuid
-            boost-filesystem
-            luajit
-            glew
-            physfs
-            openal-soft
-            libogg
-            libvorbis
-            zlib
-            libzip
-            bzip2
-            openssl
-            liblzma
+      - name: Download and prepare vcpkg
+        shell: pwsh
+        run: |
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+
+          if (Test-Path $vcpkgRoot) {
+            Remove-Item $vcpkgRoot -Recurse -Force
+          }
+
+          git clone https://github.com/microsoft/vcpkg.git $vcpkgRoot
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao baixar o vcpkg."
+          }
+
+          Set-Location $vcpkgRoot
+
+          git checkout 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao selecionar a versao correta do vcpkg."
+          }
+
+          .\bootstrap-vcpkg.bat -disableMetrics
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao preparar o vcpkg."
+          }
+
+      - name: Install dependencies
+        shell: pwsh
+        timeout-minutes: 90
+        run: |
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+          $vcpkg = Join-Path $vcpkgRoot "vcpkg.exe"
+
+          $packages = @(
+            "boost-iostreams",
+            "boost-asio",
+            "boost-beast",
+            "boost-system",
+            "boost-variant",
+            "boost-lockfree",
+            "boost-process",
+            "boost-program-options",
+            "boost-uuid",
+            "boost-filesystem",
+            "luajit",
+            "glew",
+            "physfs",
+            "openal-soft",
+            "libogg",
+            "libvorbis",
+            "zlib",
+            "libzip",
+            "bzip2",
+            "openssl",
+            "liblzma"
+          )
+
+          & $vcpkg install @packages --triplet=x86-windows-static
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao instalar as dependencias."
+          }
 
       - name: Integrate vcpkg
         shell: pwsh
@@ -71,26 +107,22 @@ jobs:
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
           $boostHeader = Join-Path $vcpkgRoot "installed\x86-windows-static\include\boost\system\config.hpp"
 
-          Write-Host "Verificando instalacao do Boost..."
-          Write-Host "Vcpkg: $vcpkgRoot"
+          Write-Host "Verificando Boost..."
+          Write-Host "Caminho: $boostHeader"
 
           if (!(Test-Path $boostHeader)) {
-            Write-Host "Cabecalho do Boost nao encontrado."
-            $installed = Join-Path $vcpkgRoot "installed"
+            Write-Host "Arquivos encontrados na pasta Boost:"
+            Get-ChildItem (Join-Path $vcpkgRoot "installed") -Recurse -Filter config.hpp -ErrorAction SilentlyContinue |
+              Select-Object -First 30 -ExpandProperty FullName
 
-            if (Test-Path $installed) {
-              Get-ChildItem $installed -Recurse -Filter config.hpp -ErrorAction SilentlyContinue |
-                Select-Object -First 20 -ExpandProperty FullName
-            }
-
-            throw "O Boost nao foi instalado corretamente para x86-windows-static."
+            throw "O cabecalho do Boost nao foi encontrado."
           }
 
-          Write-Host "Boost encontrado com sucesso!"
+          Write-Host "Boost instalado corretamente!"
 
       - name: Compile DirectX and OpenGL
-        timeout-minutes: 90
         shell: pwsh
+        timeout-minutes: 90
         run: |
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
           $installedDir = Join-Path $vcpkgRoot "installed"
@@ -98,14 +130,16 @@ jobs:
           Set-Location vc16
 
           Write-Host "Compilando DirectX..."
-          MSBuild.exe /m /property:Configuration=DirectX /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
+
+          MSBuild.exe otclient.sln /m /p:Configuration=DirectX /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao DirectX."
           }
 
           Write-Host "Compilando OpenGL..."
-          MSBuild.exe /m /property:Configuration=OpenGL /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
+
+          MSBuild.exe otclient.sln /m /p:Configuration=OpenGL /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao OpenGL."
@@ -169,14 +203,14 @@ jobs:
           }
 
       - name: Build Android APK
-        timeout-minutes: 60
         shell: pwsh
+        timeout-minutes: 60
         run: |
           Set-Location android
 
           $env:VS_NdkRoot = "C:\Android\android-sdk\ndk\21.4.7075529"
 
-          MSBuild.exe /m /p:Configuration=Release /p:Platform="ARM64" /p:BUILD_REVISION=${{ github.run_number }}
+          MSBuild.exe /m /p:Configuration=Release /p:Platform=ARM64 /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao Android."
