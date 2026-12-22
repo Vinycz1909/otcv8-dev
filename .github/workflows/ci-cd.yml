@@ -23,7 +23,7 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      # PREPARACAO DO VCPKG ATUALIZADO
+      # PREPARACAO DO VCPKG
       - name: Download and prepare vcpkg
         shell: pwsh
         run: |
@@ -43,15 +43,11 @@ jobs:
 
           Set-Location $vcpkgRoot
 
-          Write-Host "Atualizando ferramentas do vcpkg..."
-
           git pull origin master
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao atualizar o vcpkg."
           }
-
-          Write-Host "Preparando vcpkg..."
 
           .\bootstrap-vcpkg.bat -disableMetrics
 
@@ -105,7 +101,7 @@ jobs:
 
           Write-Host "Dependencias instaladas!"
 
-      # INTEGRACAO DO VCPKG COM VISUAL STUDIO
+      # INTEGRACAO DO VCPKG
       - name: Integrate vcpkg
         shell: pwsh
         run: |
@@ -127,11 +123,8 @@ jobs:
           $boostHeader = Join-Path $vcpkgRoot "installed\x86-windows-static\include\boost\system\config.hpp"
 
           Write-Host "Verificando Boost..."
-          Write-Host "Caminho: $boostHeader"
 
           if (!(Test-Path $boostHeader)) {
-            Write-Host "Arquivos encontrados:"
-
             Get-ChildItem (Join-Path $vcpkgRoot "installed") -Recurse -Filter config.hpp -ErrorAction SilentlyContinue |
               Select-Object -First 30 -ExpandProperty FullName
 
@@ -192,6 +185,7 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
+      # CRIAR ARQUIVOS ANDROID
       - name: Create Android assets
         shell: pwsh
         run: |
@@ -201,6 +195,7 @@ jobs:
             throw "Falha ao criar os arquivos Android."
           }
 
+      # BIBLIOTECAS ANDROID
       - name: Decompress Android libraries
         shell: pwsh
         run: |
@@ -210,21 +205,60 @@ jobs:
             throw "Falha ao descompactar as bibliotecas Android."
           }
 
+      # INSTALACAO DO SDK E NDK
       - name: Install Android SDK
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+
           $sdkRoot = "C:\Android\android-sdk"
           $sdkManager = "$sdkRoot\cmdline-tools\latest\bin\sdkmanager.bat"
 
-          Install-AndroidSDKPackages `
-            -AndroidSDKManagerPath $sdkManager `
-            -AndroidSDKRootPath $sdkRoot `
-            -AndroidPackages "ndk;21.4.7075529"
+          if (!(Test-Path $sdkManager)) {
+            Write-Host "Procurando Android SDK..."
 
-          if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao instalar o Android SDK."
+            $possiblePaths = @(
+              "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat",
+              "$env:ANDROID_SDK_ROOT\cmdline-tools\latest\bin\sdkmanager.bat",
+              "C:\hostedtoolcache\windows\Android_SDK\cmdline-tools\latest\bin\sdkmanager.bat"
+            )
+
+            $sdkManager = $possiblePaths |
+              Where-Object { $_ -and (Test-Path $_) } |
+              Select-Object -First 1
+
+            if (!$sdkManager) {
+              throw "sdkmanager.bat nao encontrado. Verifique a instalacao do Android SDK."
+            }
+
+            $sdkRoot = Split-Path (Split-Path (Split-Path (Split-Path $sdkManager -Parent) -Parent) -Parent) -Parent
           }
 
+          Write-Host "SDK encontrado: $sdkRoot"
+          Write-Host "Gerenciador: $sdkManager"
+
+          Write-Host "Aceitando licencas Android..."
+
+          $licenses = 1..30 | ForEach-Object { "y" }
+
+          $licenses | & $sdkManager "--sdk_root=$sdkRoot" --licenses
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao aceitar licencas Android."
+          }
+
+          Write-Host "Instalando componentes Android..."
+
+          & $sdkManager "--sdk_root=$sdkRoot" "platform-tools" "platforms;android-30" "ndk;21.4.7075529"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao instalar componentes Android."
+          }
+
+          Write-Host "SDK e NDK instalados!"
+
+      # COMPILACAO APK
       - name: Build Android APK
         shell: pwsh
         timeout-minutes: 60
