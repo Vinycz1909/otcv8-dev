@@ -87,6 +87,14 @@ jobs:
 
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      - name: Restore vcpkg cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}\vcpkg\downloads
+            ${{ runner.temp }}\vcpkg\installed
+          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e
+
       - name: Install dependencies
         shell: pwsh
         timeout-minutes: 60
@@ -126,6 +134,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao instalar dependencias."
           }
+
+      - name: Save vcpkg cache
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}\vcpkg\downloads
+            ${{ runner.temp }}\vcpkg\installed
+          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e
 
       - name: Integrate vcpkg
         shell: pwsh
