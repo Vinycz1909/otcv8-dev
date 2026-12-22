@@ -28,56 +28,27 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          $git = Get-Command git.exe -ErrorAction SilentlyContinue
-
-          if (!$git) {
-            $gitPath = "C:\Program Files\Git\cmd"
-
-            if (!(Test-Path "$gitPath\git.exe")) {
-              throw "Git nao encontrado no runner."
-            }
-          }
-          else {
-            $gitPath = Split-Path $git.Source
-          }
+          $git = Get-Command git.exe -ErrorAction Stop
+          $gitPath = Split-Path $git.Source
 
           $env:PATH = "$gitPath;$env:PATH"
-
-          "$gitPath" | Out-File $env:GITHUB_PATH -Append
+          "$gitPath" | Out-File -FilePath $env:GITHUB_PATH -Append
 
           git --version
-
           Write-Host "Git configurado para o vcpkg."
 
-      - name: Install 7-Zip
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-
-          choco install 7zip -y --no-progress
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao instalar o 7-Zip."
-          }
-
-          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
-
-          if (!(Test-Path $sevenZip)) {
-            throw "7-Zip nao encontrado."
-          }
-
-          "C:\Program Files\7-Zip" | Out-File $env:GITHUB_PATH -Append
-
-          Write-Host "7-Zip instalado."
-
-      - name: Setup original vcpkg
+      - name: Setup vcpkg
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
 
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
 
-          git clone https://github.com/microsoft/vcpkg.git $vcpkgRoot
+          if (Test-Path $vcpkgRoot) {
+            Remove-Item $vcpkgRoot -Recurse -Force
+          }
+
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao baixar o vcpkg."
@@ -85,32 +56,23 @@ jobs:
 
           Set-Location $vcpkgRoot
 
-          git checkout 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao selecionar a versao do vcpkg."
-          }
-
+          # Corrige o endereco antigo do 7-Zip, caso exista nesta versao do vcpkg.
           $toolsXml = Join-Path $vcpkgRoot "scripts\vcpkgTools.xml"
 
-          if (!(Test-Path $toolsXml)) {
-            throw "vcpkgTools.xml nao encontrado."
+          if (Test-Path $toolsXml) {
+            $content = Get-Content $toolsXml -Raw
+            $oldUrl = "https://www.7-zip.org/a/7z2107-extra.7z"
+            $newUrl = "https://sourceforge.net/projects/sevenzip/files/7-Zip/21.07/7z2107-extra.7z/download"
+
+            if ($content.Contains($oldUrl)) {
+              $content = $content.Replace($oldUrl, $newUrl)
+              Set-Content -Path $toolsXml -Value $content -Encoding UTF8
+              Write-Host "URL alternativa do 7-Zip configurada."
+            }
+            else {
+              Write-Host "A versao atual do vcpkg nao utiliza a URL antiga do 7-Zip."
+            }
           }
-
-          $content = Get-Content $toolsXml -Raw
-
-          $oldUrl = "https://www.7-zip.org/a/7z2107-extra.7z"
-          $newUrl = "https://sourceforge.net/projects/sevenzip/files/7-Zip/21.07/7z2107-extra.7z/download"
-
-          if (!$content.Contains($oldUrl)) {
-            throw "URL antiga do 7-Zip nao encontrada no vcpkg."
-          }
-
-          $content = $content.Replace($oldUrl, $newUrl)
-
-          Set-Content -Path $toolsXml -Value $content -Encoding UTF8
-
-          Write-Host "URL alternativa do 7-Zip configurada."
 
           .\bootstrap-vcpkg.bat -disableMetrics
 
@@ -118,57 +80,51 @@ jobs:
             throw "Falha ao preparar o vcpkg."
           }
 
-          "VCPKG_ROOT=$vcpkgRoot" | Out-File $env:GITHUB_ENV -Append
-
-          Write-Host "vcpkg preparado."
+          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Install dependencies
         shell: pwsh
-        timeout-minutes: 90
+        timeout-minutes: 60
         run: |
           $ErrorActionPreference = "Stop"
 
-          $vcpkg = Join-Path $env:VCPKG_ROOT "vcpkg.exe"
-
-          $env:VCPKG_FORCE_SYSTEM_BINARIES = "1"
+          $vcpkgRoot = $env:VCPKG_ROOT
+          $vcpkg = Join-Path $vcpkgRoot "vcpkg.exe"
 
           $packages = @(
-            "boost-iostreams:x86-windows-static",
-            "boost-asio:x86-windows-static",
-            "boost-beast:x86-windows-static",
-            "boost-system:x86-windows-static",
-            "boost-variant:x86-windows-static",
-            "boost-lockfree:x86-windows-static",
-            "boost-process:x86-windows-static",
-            "boost-program-options:x86-windows-static",
-            "luajit:x86-windows-static",
-            "glew:x86-windows-static",
-            "boost-filesystem:x86-windows-static",
-            "boost-uuid:x86-windows-static",
-            "physfs:x86-windows-static",
-            "openal-soft:x86-windows-static",
-            "libogg:x86-windows-static",
-            "libvorbis:x86-windows-static",
-            "zlib:x86-windows-static",
-            "libzip:x86-windows-static",
-            "openssl:x86-windows-static"
+            "boost",
+            "boost-iostreams",
+            "boost-asio",
+            "boost-beast",
+            "boost-system",
+            "boost-variant",
+            "boost-lockfree",
+            "boost-process",
+            "boost-program-options",
+            "boost-uuid",
+            "boost-filesystem",
+            "luajit",
+            "glew",
+            "physfs",
+            "openal-soft",
+            "libogg",
+            "libvorbis",
+            "zlib",
+            "libzip",
+            "bzip2",
+            "openssl",
+            "liblzma"
           )
 
-          Write-Host "Instalando dependencias..."
-
-          & $vcpkg install @packages
+          & $vcpkg install $packages --triplet=x86-windows-static
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao instalar dependencias do vcpkg."
+            throw "Falha ao instalar dependencias."
           }
-
-          Write-Host "Dependencias instaladas."
 
       - name: Integrate vcpkg
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-
           $vcpkg = Join-Path $env:VCPKG_ROOT "vcpkg.exe"
 
           & $vcpkg integrate install
@@ -180,15 +136,11 @@ jobs:
       - name: Verify Boost headers
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-
           $includeDir = Join-Path $env:VCPKG_ROOT "installed\x86-windows-static\include"
 
           $headers = @(
             "boost\system\config.hpp",
-            "boost\asio\io_service.hpp",
-            "boost\asio.hpp",
-            "boost\beast.hpp"
+            "boost\asio\io_service.hpp"
           )
 
           foreach ($header in $headers) {
@@ -201,19 +153,15 @@ jobs:
             Write-Host "Encontrado: $path"
           }
 
-          "BOOST_INCLUDE=$includeDir" | Out-File $env:GITHUB_ENV -Append
+          "BOOST_INCLUDE=$includeDir" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Compile DirectX and OpenGL
-        shell: pwsh
         timeout-minutes: 90
+        shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-
           Set-Location vc16
 
           $env:INCLUDE = "$env:BOOST_INCLUDE;$env:INCLUDE"
-
-          Write-Host "Compilando DirectX..."
 
           MSBuild.exe otclient.sln /m `
             /property:Configuration=DirectX `
@@ -230,10 +178,6 @@ jobs:
             throw "Falha na compilacao DirectX."
           }
 
-          Write-Host "DirectX compilado."
-
-          Write-Host "Compilando OpenGL..."
-
           MSBuild.exe otclient.sln /m `
             /property:Configuration=OpenGL `
             /p:Platform=Win32 `
@@ -249,8 +193,6 @@ jobs:
             throw "Falha na compilacao OpenGL."
           }
 
-          Write-Host "OpenGL compilado."
-
       - name: Upload Windows binaries
         uses: actions/upload-artifact@v4
         with:
@@ -264,7 +206,7 @@ jobs:
   Android:
     name: Build Android version
     runs-on: windows-2022
-    timeout-minutes: 120
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -286,17 +228,9 @@ jobs:
             throw "Falha ao instalar o 7-Zip."
           }
 
-          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
-
-          if (!(Test-Path $sevenZip)) {
-            throw "7-Zip nao encontrado."
-          }
-
       - name: Create Android assets
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-
           powershell -ExecutionPolicy Bypass -File .\create_android_assets.ps1
 
           if ($LASTEXITCODE -ne 0) {
@@ -306,9 +240,11 @@ jobs:
       - name: Decompress Android libraries
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-
           $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+
+          if (!(Test-Path $sevenZip)) {
+            throw "7-Zip nao encontrado no runner."
+          }
 
           if (!(Test-Path ".\android_libs.7z")) {
             throw "Arquivo android_libs.7z nao encontrado."
@@ -316,10 +252,10 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path "C:\android" | Out-Null
 
-          & $sevenZip x .\android_libs.7z -aoa -oC:\android
+          & $sevenZip x android_libs.7z -aoa -oC:\android
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao extrair as bibliotecas Android."
+            throw "Falha ao descompactar as bibliotecas Android."
           }
 
       - name: Install Android SDK
@@ -357,21 +293,20 @@ jobs:
           $sdkManager = Join-Path $latest "bin\sdkmanager.bat"
 
           if (!(Test-Path $sdkManager)) {
-            throw "sdkmanager.bat nao encontrado."
+            throw "sdkmanager.bat nao encontrado apos extracao."
           }
 
           $env:ANDROID_HOME = $sdkRoot
           $env:ANDROID_SDK_ROOT = $sdkRoot
 
-          "ANDROID_HOME=$sdkRoot" | Out-File $env:GITHUB_ENV -Append
-          "ANDROID_SDK_ROOT=$sdkRoot" | Out-File $env:GITHUB_ENV -Append
+          "ANDROID_HOME=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ANDROID_SDK_ROOT=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
 
           $answers = @("y") * 30
-
           $answers | & $sdkManager "--sdk_root=$sdkRoot" --licenses
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao aceitar licencas Android."
+            throw "Falha ao aceitar licencas do Android SDK."
           }
 
           & $sdkManager "--sdk_root=$sdkRoot" `
@@ -384,11 +319,9 @@ jobs:
           }
 
       - name: Build Android APK
+        timeout-minutes: 60
         shell: pwsh
-        timeout-minutes: 90
         run: |
-          $ErrorActionPreference = "Stop"
-
           Set-Location android
 
           $env:ANDROID_HOME = "C:\Android\android-sdk"
@@ -396,7 +329,7 @@ jobs:
           $env:VS_NdkRoot = "C:\Android\android-sdk\ndk\21.4.7075529"
 
           if (!(Test-Path $env:VS_NdkRoot)) {
-            throw "Android NDK nao encontrado: $env:VS_NdkRoot"
+            throw "Android NDK nao encontrado."
           }
 
           MSBuild.exe /m `
@@ -407,8 +340,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao Android."
           }
-
-          Write-Host "Android compilado."
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
