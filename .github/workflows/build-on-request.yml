@@ -191,10 +191,10 @@ if-no-files-found: error
       run: |
         mv '${{ runner.workspace }}/build/otclient' '${{ runner.workspace }}/build/otclient_linux'
 
-    - name: Upload otclient
+       - name: Upload otclient
       uses: actions/upload-artifact@v4
       with:
-      name: Download-Linux
-path: |
-  ${{ runner.workspace }}/build/otclient_linux
-if-no-files-found: error
+        name: Download-Linux
+        path: |
+          ${{ runner.workspace }}/build/otclient_linux
+        if-no-files-found: error
