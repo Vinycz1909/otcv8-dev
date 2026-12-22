@@ -23,6 +23,7 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
+      # PREPARACAO DO VCPKG
       - name: Download and prepare vcpkg
         shell: pwsh
         run: |
@@ -46,22 +47,49 @@ jobs:
             throw "Falha ao selecionar a versao do vcpkg."
           }
 
-          $env:VCPKG_FORCE_SYSTEM_BINARIES = "1"
-
           .\bootstrap-vcpkg.bat -disableMetrics
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao preparar o vcpkg."
           }
 
+      # CORRECAO DO 7-ZIP 21.07
+      - name: Download legacy 7zip for vcpkg
+        shell: pwsh
+        run: |
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+          $downloads = Join-Path $vcpkgRoot "downloads"
+          $archive = Join-Path $downloads "7z2107-extra.7z"
+
+          New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+
+          Write-Host "Baixando 7-Zip 21.07..."
+
+          Invoke-WebRequest `
+            -Uri "https://sourceforge.net/projects/sevenzip/files/7-Zip/21.07/7z2107-extra.7z/download" `
+            -OutFile $archive
+
+          if (!(Test-Path $archive)) {
+            throw "Falha ao baixar o 7-Zip."
+          }
+
+          $hash = (Get-FileHash $archive -Algorithm SHA512).Hash.ToLower()
+
+          $expected = "648d894940bcc29951752d7a8fd18c770ee8d4fd944e17f1a52588e51ca8f58375ba48514538f2e1387786fd812bb86f75fd6bdd0892685cdcafb2989942c848"
+
+          if ($hash -ne $expected) {
+            throw "Hash SHA512 do 7-Zip incorreto."
+          }
+
+          Write-Host "7-Zip 21.07 verificado com sucesso!"
+
+      # INSTALACAO DAS DEPENDENCIAS
       - name: Install dependencies
         shell: pwsh
         timeout-minutes: 90
         run: |
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
           $vcpkg = Join-Path $vcpkgRoot "vcpkg.exe"
-
-          $env:VCPKG_FORCE_SYSTEM_BINARIES = "1"
 
           $packages = @(
             "boost-iostreams",
@@ -93,6 +121,7 @@ jobs:
             throw "Falha ao instalar as dependencias."
           }
 
+      # INTEGRACAO DO VCPKG COM VISUAL STUDIO
       - name: Integrate vcpkg
         shell: pwsh
         run: |
@@ -105,6 +134,7 @@ jobs:
             throw "Falha ao integrar o vcpkg."
           }
 
+      # VERIFICACAO DO BOOST
       - name: Verify Boost installation
         shell: pwsh
         run: |
@@ -116,6 +146,7 @@ jobs:
 
           if (!(Test-Path $boostHeader)) {
             Write-Host "Arquivos encontrados:"
+
             Get-ChildItem (Join-Path $vcpkgRoot "installed") -Recurse -Filter config.hpp -ErrorAction SilentlyContinue |
               Select-Object -First 30 -ExpandProperty FullName
 
@@ -124,6 +155,7 @@ jobs:
 
           Write-Host "Boost instalado corretamente!"
 
+      # COMPILACAO WINDOWS
       - name: Compile DirectX and OpenGL
         shell: pwsh
         timeout-minutes: 90
@@ -135,7 +167,7 @@ jobs:
 
           Write-Host "Compilando DirectX..."
 
-          MSBuild.exe otclient.sln /m /p:Configuration=DirectX /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
+          MSBuild.exe otclient.sln /m /property:Configuration=DirectX /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao DirectX."
@@ -143,12 +175,13 @@ jobs:
 
           Write-Host "Compilando OpenGL..."
 
-          MSBuild.exe otclient.sln /m /p:Configuration=OpenGL /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
+          MSBuild.exe otclient.sln /m /property:Configuration=OpenGL /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao OpenGL."
           }
 
+      # ARQUIVOS WINDOWS
       - name: Upload Windows binaries
         uses: actions/upload-artifact@v4
         with:
@@ -159,6 +192,7 @@ jobs:
             lib.7z
           if-no-files-found: error
 
+  # COMPILACAO ANDROID
   Android:
     name: Build Android version
     runs-on: windows-2022
