@@ -43,33 +43,82 @@ jobs:
           $ErrorActionPreference = "Stop"
 
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+          $commit = "3b3bd424827a1f7f4813216f6b32b6c61e386b2e"
 
           if (Test-Path $vcpkgRoot) {
             Remove-Item $vcpkgRoot -Recurse -Force
           }
 
-          git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao baixar o vcpkg."
-          }
+          New-Item -ItemType Directory -Force -Path $vcpkgRoot | Out-Null
 
           Set-Location $vcpkgRoot
+
+          git init
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao inicializar o vcpkg."
+          }
+
+          git remote add origin https://github.com/microsoft/vcpkg.git
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao configurar repositorio vcpkg."
+          }
+
+          git fetch --depth 1 origin $commit
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao baixar o commit recomendado do vcpkg."
+          }
+
+          git checkout --detach FETCH_HEAD
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao selecionar o commit do vcpkg."
+          }
+
+          $findProgram = Join-Path $vcpkgRoot "scripts\cmake\vcpkg_find_acquire_program.cmake"
+
+          if (!(Test-Path $findProgram)) {
+            throw "Arquivo vcpkg_find_acquire_program.cmake nao encontrado."
+          }
+
+          $content = Get-Content $findProgram -Raw
+
+          $oldVersion = "set(program_version git-9.0.0.6373.5be8fcd83-1)"
+          $newVersion = "set(program_version git-11.0.0.r18.g9df2e604d-1)"
+
+          $oldHash = "c89c27b5afe4cf5fdaaa354544f070c45ace5e9d2f2ebb4b956a148f61681f050e67976894e6f52e42e708dadbf730fee176ac9add3c9864c21249034c342810"
+
+          $newHash = "60eccb7030039f7a42a6c6377d2cad9957c2f4693ecfa7672417a145fae21a62129475279deece9eb3e892a69a6f3d6d7e10e3fb9deda47e123e3e3d4f610d9d"
+
+          if (!$content.Contains($oldVersion)) {
+            throw "Versao antiga do libwinpthread nao encontrada no script."
+          }
+
+          if (!$content.Contains($oldHash)) {
+            throw "SHA512 antigo do libwinpthread nao encontrado."
+          }
+
+          $content = $content.Replace($oldVersion, $newVersion)
+          $content = $content.Replace($oldHash, $newHash)
+
+          Set-Content -Path $findProgram -Value $content -Encoding UTF8
+
+          Write-Host "libwinpthread atualizado para a versao disponivel no MSYS2."
 
           $toolsXml = Join-Path $vcpkgRoot "scripts\vcpkgTools.xml"
 
           if (Test-Path $toolsXml) {
-            $content = Get-Content $toolsXml -Raw
+            $toolsContent = Get-Content $toolsXml -Raw
+
             $oldUrl = "https://www.7-zip.org/a/7z2107-extra.7z"
             $newUrl = "https://sourceforge.net/projects/sevenzip/files/7-Zip/21.07/7z2107-extra.7z/download"
 
-            if ($content.Contains($oldUrl)) {
-              $content = $content.Replace($oldUrl, $newUrl)
-              Set-Content -Path $toolsXml -Value $content -Encoding UTF8
+            if ($toolsContent.Contains($oldUrl)) {
+              $toolsContent = $toolsContent.Replace($oldUrl, $newUrl)
+              Set-Content -Path $toolsXml -Value $toolsContent -Encoding UTF8
               Write-Host "URL alternativa do 7-Zip configurada."
-            }
-            else {
-              Write-Host "A versao atual do vcpkg nao utiliza a URL antiga do 7-Zip."
             }
           }
 
@@ -93,7 +142,7 @@ jobs:
             ${{ runner.temp }}\vcpkg\downloads
             ${{ runner.temp }}\vcpkg\installed
             ${{ runner.temp }}\vcpkg-binary-cache
-          key: vcpkg-windows-x86-static-latest-msys2fix-v2
+          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e-msys-libwinpthread-v1
 
       - name: Install dependencies
         shell: pwsh
@@ -101,11 +150,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          $vcpkgRoot = $env:VCPKG_ROOT
-          $vcpkg = Join-Path $vcpkgRoot "vcpkg.exe"
+          $vcpkg = Join-Path $env:VCPKG_ROOT "vcpkg.exe"
 
           $packages = @(
-            "boost",
             "boost-iostreams",
             "boost-asio",
             "boost-beast",
@@ -114,8 +161,8 @@ jobs:
             "boost-lockfree",
             "boost-process",
             "boost-program-options",
-            "boost-uuid",
             "boost-filesystem",
+            "boost-uuid",
             "luajit",
             "glew",
             "physfs",
@@ -124,9 +171,7 @@ jobs:
             "libvorbis",
             "zlib",
             "libzip",
-            "bzip2",
-            "openssl",
-            "liblzma"
+            "openssl"
           )
 
           & $vcpkg install $packages --triplet=x86-windows-static
@@ -136,14 +181,13 @@ jobs:
           }
 
       - name: Save vcpkg cache
-        if: always()
         uses: actions/cache/save@v4
         with:
           path: |
             ${{ runner.temp }}\vcpkg\downloads
             ${{ runner.temp }}\vcpkg\installed
             ${{ runner.temp }}\vcpkg-binary-cache
-          key: vcpkg-windows-x86-static-latest-msys2fix-v2
+          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e-msys-libwinpthread-v1
 
       - name: Integrate vcpkg
         shell: pwsh
