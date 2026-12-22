@@ -37,7 +37,7 @@ jobs:
           git --version
           Write-Host "Git configurado para o vcpkg."
 
-      - name: Setup vcpkg
+      - name: Setup vcpkg and fix downloads
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -77,6 +77,7 @@ jobs:
             throw "Falha ao selecionar o commit do vcpkg."
           }
 
+          # Corrige o download do libwinpthread do MSYS2.
           $findProgram = Join-Path $vcpkgRoot "scripts\cmake\vcpkg_find_acquire_program.cmake"
 
           if (!(Test-Path $findProgram)) {
@@ -92,21 +93,77 @@ jobs:
 
           $newHash = "60eccb7030039f7a42a6c6377d2cad9957c2f4693ecfa7672417a145fae21a62129475279deece9eb3e892a69a6f3d6d7e10e3fb9deda47e123e3e3d4f610d9d"
 
+          $oldMsysUrl = "https://repo.msys2.org/mingw/i686/"
+          $newMsysUrl = "https://mirror.msys2.org/mingw/mingw32/"
+
           if (!$content.Contains($oldVersion)) {
-            throw "Versao antiga do libwinpthread nao encontrada no script."
+            throw "Versao antiga do libwinpthread nao encontrada."
           }
 
           if (!$content.Contains($oldHash)) {
             throw "SHA512 antigo do libwinpthread nao encontrado."
           }
 
+          if (!$content.Contains($oldMsysUrl)) {
+            throw "URL antiga do MSYS2 nao encontrada."
+          }
+
           $content = $content.Replace($oldVersion, $newVersion)
           $content = $content.Replace($oldHash, $newHash)
+          $content = $content.Replace($oldMsysUrl, $newMsysUrl)
 
           Set-Content -Path $findProgram -Value $content -Encoding UTF8
 
-          Write-Host "libwinpthread atualizado para a versao disponivel no MSYS2."
+          Write-Host "Download do libwinpthread atualizado."
 
+          # Corrige o download do LuaJIT 2.0.5.
+          $luaPort = Join-Path $vcpkgRoot "ports\luajit\portfile.cmake"
+
+          if (!(Test-Path $luaPort)) {
+            throw "Portfile do LuaJIT nao encontrado."
+          }
+
+          $luaContent = Get-Content $luaPort -Raw
+
+          $pattern = '(?s)vcpkg_from_github\(\s*OUT_SOURCE_PATH SOURCE_PATH\s+REPO LuaJIT/LuaJIT\s+REF v2\.0\.5\s+SHA512 65d982d7fe532a61335613f414f3b8fa5333747bdf7aefc2c2d52022d227594ade827639049b97e3c4ffae9f38f32cb15f1a17b1780fb0a943e1a3af05e2b576\s+HEAD_REF master\s+PATCHES\s+001-fix-build-path\.patch\s+002-fix-crt-linkage\.patch\s*\)'
+
+          $replacement = @'
+          vcpkg_download_distfile(ARCHIVE
+              URLS "https://mirrors.mit.edu/macports/distfiles/luajit/LuaJIT-2.0.5.tar.gz"
+              FILENAME "LuaJIT-2.0.5.tar.gz"
+              SHA512 2636675602b4a060b0571c05220db2061dd2f38568e35b2be346a0f5e3128d87057d11d3d0d7567d8cc4e0817b5e4cf2c52a17a48065520962b157816465a9fe
+          )
+
+          vcpkg_extract_source_archive_ex(
+              OUT_SOURCE_PATH SOURCE_PATH
+              ARCHIVE "${ARCHIVE}"
+              REF "2.0.5"
+              PATCHES
+                  001-fix-build-path.patch
+                  002-fix-crt-linkage.patch
+          )
+          '@
+
+          $updatedLuaContent = [regex]::Replace(
+            $luaContent,
+            $pattern,
+            [System.Text.RegularExpressions.MatchEvaluator]{
+              param($match)
+              return $replacement
+            },
+            1
+          )
+
+          if ($updatedLuaContent -eq $luaContent) {
+            throw "Nao foi possivel localizar o bloco original de download do LuaJIT."
+          }
+
+          Set-Content -Path $luaPort -Value $updatedLuaContent -Encoding UTF8
+
+          Write-Host "Download do LuaJIT corrigido."
+          Get-Content $luaPort | Select-Object -First 22
+
+          # Corrige a URL antiga do 7-Zip.
           $toolsXml = Join-Path $vcpkgRoot "scripts\vcpkgTools.xml"
 
           if (Test-Path $toolsXml) {
@@ -122,6 +179,7 @@ jobs:
             }
           }
 
+          # Prepara o vcpkg.
           .\bootstrap-vcpkg.bat -disableMetrics
 
           if ($LASTEXITCODE -ne 0) {
@@ -142,7 +200,7 @@ jobs:
             ${{ runner.temp }}\vcpkg\downloads
             ${{ runner.temp }}\vcpkg\installed
             ${{ runner.temp }}\vcpkg-binary-cache
-          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e-msys-libwinpthread-v1
+          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e-msys-luajit-fix-v2
 
       - name: Install dependencies
         shell: pwsh
@@ -181,13 +239,14 @@ jobs:
           }
 
       - name: Save vcpkg cache
+        if: success()
         uses: actions/cache/save@v4
         with:
           path: |
             ${{ runner.temp }}\vcpkg\downloads
             ${{ runner.temp }}\vcpkg\installed
             ${{ runner.temp }}\vcpkg-binary-cache
-          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e-msys-libwinpthread-v1
+          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e-msys-luajit-fix-v2
 
       - name: Integrate vcpkg
         shell: pwsh
