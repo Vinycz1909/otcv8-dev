@@ -64,6 +64,7 @@ jobs:
           $vcpkg = Join-Path $vcpkgRoot "vcpkg.exe"
 
           $packages = @(
+            "boost",
             "boost-iostreams",
             "boost-asio",
             "boost-beast",
@@ -117,17 +118,31 @@ jobs:
           $asioHeader = Join-Path $includeDir "boost\asio\io_service.hpp"
 
           Write-Host "Verificando headers do Boost..."
+          Write-Host "Diretorio: $includeDir"
 
           if (!(Test-Path $boostHeader)) {
             throw "Boost System nao encontrado: $boostHeader"
           }
 
           if (!(Test-Path $asioHeader)) {
-            throw "Boost Asio nao encontrado: $asioHeader"
+            Write-Host "Procurando io_service.hpp dentro do vcpkg..."
+
+            $foundHeader = Get-ChildItem `
+              (Join-Path $env:RUNNER_TEMP "vcpkg\installed") `
+              -Filter "io_service.hpp" `
+              -Recurse `
+              -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match "\\boost\\asio\\io_service\.hpp$" } |
+              Select-Object -First 1
+
+            if (!$foundHeader) {
+              throw "Boost Asio io_service.hpp nao foi instalado pelo vcpkg."
+            }
+
+            Write-Host "Header encontrado: $($foundHeader.FullName)"
           }
 
-          Write-Host "Boost System encontrado!"
-          Write-Host "Boost Asio encontrado!"
+          Write-Host "Boost System e Boost Asio encontrados!"
 
       - name: Compile DirectX and OpenGL
         shell: pwsh
@@ -149,7 +164,7 @@ jobs:
           }
 
           if (!(Test-Path $asioHeader)) {
-            throw "Boost Asio nao encontrado. Verifique a instalacao das dependencias."
+            throw "Boost Asio io_service.hpp nao encontrado no include do vcpkg."
           }
 
           Write-Host "Boost System e Asio encontrados!"
@@ -292,18 +307,11 @@ jobs:
 
           Set-Location android
 
-          $env:VS_NdkRoot = "C:\Android\android-sdk\ndk\21.4.7075529"
+          $sdkRoot = $env:ANDROID_SDK_ROOT
+          $env:VS_NdkRoot = Join-Path $sdkRoot "ndk\21.4.7075529"
 
           if (!(Test-Path $env:VS_NdkRoot)) {
-            $sdkRoot = $env:ANDROID_SDK_ROOT
-
-            if ($sdkRoot) {
-              $env:VS_NdkRoot = Join-Path $sdkRoot "ndk\21.4.7075529"
-            }
-          }
-
-          if (!(Test-Path $env:VS_NdkRoot)) {
-            throw "Android NDK nao encontrado."
+            throw "Android NDK nao encontrado: $env:VS_NdkRoot"
           }
 
           MSBuild.exe /m /p:Configuration=Release /p:Platform=ARM64 /p:BUILD_REVISION=${{ github.run_number }}
