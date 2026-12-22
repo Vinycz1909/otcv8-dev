@@ -48,19 +48,13 @@ jobs:
             Remove-Item $vcpkgRoot -Recurse -Force
           }
 
-          git clone https://github.com/microsoft/vcpkg.git $vcpkgRoot
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao baixar o vcpkg."
           }
 
           Set-Location $vcpkgRoot
-
-          git checkout 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao selecionar a versao compativel do vcpkg."
-          }
 
           $toolsXml = Join-Path $vcpkgRoot "scripts\vcpkgTools.xml"
 
@@ -85,7 +79,12 @@ jobs:
             throw "Falha ao preparar o vcpkg."
           }
 
+          $binaryCache = Join-Path $env:RUNNER_TEMP "vcpkg-binary-cache"
+
+          New-Item -ItemType Directory -Force -Path $binaryCache | Out-Null
+
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "VCPKG_DEFAULT_BINARY_CACHE=$binaryCache" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Restore vcpkg cache
         uses: actions/cache/restore@v4
@@ -93,7 +92,8 @@ jobs:
           path: |
             ${{ runner.temp }}\vcpkg\downloads
             ${{ runner.temp }}\vcpkg\installed
-          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e
+            ${{ runner.temp }}\vcpkg-binary-cache
+          key: vcpkg-windows-x86-static-latest-msys2fix-v2
 
       - name: Install dependencies
         shell: pwsh
@@ -136,12 +136,14 @@ jobs:
           }
 
       - name: Save vcpkg cache
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: |
             ${{ runner.temp }}\vcpkg\downloads
             ${{ runner.temp }}\vcpkg\installed
-          key: vcpkg-windows-x86-static-3b3bd424827a1f7f4813216f6b32b6c61e386b2e
+            ${{ runner.temp }}\vcpkg-binary-cache
+          key: vcpkg-windows-x86-static-latest-msys2fix-v2
 
       - name: Integrate vcpkg
         shell: pwsh
