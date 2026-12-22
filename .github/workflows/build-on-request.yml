@@ -1,6 +1,7 @@
+
 name: Build on request
 on: [workflow_dispatch]
- 
+
 jobs:
   Windows:
     name: Build windows version
@@ -11,7 +12,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v2
       with:
-          submodules: recursive
+        submodules: recursive
 
     - name: Setup MSBuild and add to PATH
       uses: microsoft/setup-msbuild@v1.0.2
@@ -30,26 +31,21 @@ jobs:
     - name: Integrate vcpkg
       run: |
         ${{ runner.workspace }}/vcpkg/vcpkg integrate install
-        
+
     - name: Compile otclient_dx
       timeout-minutes: 20
       run: |
         cd vc16
         MSBuild /property:Configuration=DirectX /p:BUILD_REVISION=${{github.run_number}}
-        
+
     - name: Compile otclient_gl
       timeout-minutes: 20
       run: |
         cd vc16
         MSBuild /property:Configuration=OpenGL /p:BUILD_REVISION=${{github.run_number}}
 
-    #- name: Sign binaries
-    #  run: |
-    #     .\tools\sign\signtool.exe sign /f .\tools\sign\certificate.pfx /p ${{ secrets.SIGN_PASSWORD }} /fd SHA256 /t http://timestamp.digicert.com /d "OTclientV8" otclient_gl.exe
-    #     .\tools\sign\signtool.exe sign /f .\tools\sign\certificate.pfx /p ${{ secrets.SIGN_PASSWORD }} /fd SHA256 /t http://timestamp.digicert.com /d "OTclientV8" otclient_dx.exe
-
     - name: Upload binaries
-      uses: 'actions/upload-artifact@v4'
+      uses: actions/upload-artifact@v4
       with:
         name: Download-Windows
         path: |
@@ -66,7 +62,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v2
       with:
-          submodules: recursive
+        submodules: recursive
 
     - name: Setup MSBuild and add to PATH
       uses: microsoft/setup-msbuild@v1.0.2
@@ -96,7 +92,7 @@ jobs:
         MSBuild.exe /p:Configuration=Release /p:Platform="ARM64" /p:BUILD_REVISION=${{github.run_number}}
 
     - name: Upload binaries
-      uses: 'actions/upload-artifact@v4'
+      uses: actions/upload-artifact@v4
       with:
         name: Download-Android
         path: |
@@ -105,14 +101,14 @@ jobs:
 
   Mac:
     name: Build mac os version
-    runs-on: 	macos-11
+    runs-on: macos-11
     timeout-minutes: 120
 
     steps:
     - name: Checkout
       uses: actions/checkout@v2
       with:
-          submodules: recursive
+        submodules: recursive
 
     - name: Get latest CMake
       uses: lukka/get-cmake@latest
@@ -124,7 +120,7 @@ jobs:
       uses: lukka/run-vcpkg@v7
       with:
         vcpkgArguments: >
-          boost-iostreams boost-asio boost-system boost-variant boost-lockfree boost-beast glew 
+          boost-iostreams boost-asio boost-system boost-variant boost-lockfree boost-beast glew
           boost-filesystem boost-uuid libogg libvorbis zlib opengl libzip openal-soft bzip2
           boost-process openssl
         vcpkgDirectory: ${{ runner.workspace }}/vcpkg/
@@ -146,10 +142,10 @@ jobs:
     - name: Upload otclient
       uses: actions/upload-artifact@v4
       with:
-name: Download-Mac
-path: |
-  ${{ runner.workspace }}/build/otclient_mac
-if-no-files-found: error
+        name: Download-Mac
+        path: |
+          ${{ runner.workspace }}/build/otclient_mac
+        if-no-files-found: error
 
   Linux:
     name: Build linux version
@@ -160,7 +156,7 @@ if-no-files-found: error
     - name: Checkout
       uses: actions/checkout@v2
       with:
-          submodules: recursive
+        submodules: recursive
 
     - name: Get latest CMake
       uses: lukka/get-cmake@latest
@@ -172,7 +168,7 @@ if-no-files-found: error
       uses: lukka/run-vcpkg@v7
       with:
         vcpkgArguments: >
-          boost-iostreams boost-asio boost-system boost-variant boost-lockfree boost-beast glew 
+          boost-iostreams boost-asio boost-system boost-variant boost-lockfree boost-beast glew
           boost-filesystem boost-uuid libogg libvorbis zlib opengl libzip openal-soft bzip2
           boost-process openssl physfs
         vcpkgDirectory: ${{ runner.workspace }}/vcpkg/
@@ -191,7 +187,7 @@ if-no-files-found: error
       run: |
         mv '${{ runner.workspace }}/build/otclient' '${{ runner.workspace }}/build/otclient_linux'
 
-       - name: Upload otclient
+    - name: Upload otclient
       uses: actions/upload-artifact@v4
       with:
         name: Download-Linux
