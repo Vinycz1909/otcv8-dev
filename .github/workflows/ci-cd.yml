@@ -62,8 +62,29 @@ jobs:
           git checkout 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao selecionar a versao correta do vcpkg."
+            throw "Falha ao selecionar a versao do vcpkg."
           }
+
+          $toolsXml = Join-Path $vcpkgRoot "scripts\vcpkgTools.xml"
+
+          if (!(Test-Path $toolsXml)) {
+            throw "vcpkgTools.xml nao encontrado."
+          }
+
+          $content = Get-Content $toolsXml -Raw
+
+          $oldUrl = "https://www.7-zip.org/a/7z2107-extra.7z"
+          $newUrl = "https://sourceforge.net/projects/sevenzip/files/7-Zip/21.07/7z2107-extra.7z/download"
+
+          if (!$content.Contains($oldUrl)) {
+            throw "URL antiga do 7-Zip nao encontrada no vcpkg."
+          }
+
+          $content = $content.Replace($oldUrl, $newUrl)
+
+          Set-Content -Path $toolsXml -Value $content -Encoding UTF8
+
+          Write-Host "URL alternativa do 7-Zip configurada."
 
           .\bootstrap-vcpkg.bat -disableMetrics
 
@@ -73,7 +94,7 @@ jobs:
 
           "VCPKG_ROOT=$vcpkgRoot" | Out-File $env:GITHUB_ENV -Append
 
-          Write-Host "vcpkg original preparado."
+          Write-Host "vcpkg preparado."
 
       - name: Install dependencies
         shell: pwsh
@@ -81,9 +102,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          $env:VCPKG_FORCE_SYSTEM_BINARIES = "1"
-
           $vcpkg = Join-Path $env:VCPKG_ROOT "vcpkg.exe"
+
+          $env:VCPKG_FORCE_SYSTEM_BINARIES = "1"
 
           $packages = @(
             "boost-iostreams:x86-windows-static",
@@ -107,7 +128,7 @@ jobs:
             "openssl:x86-windows-static"
           )
 
-          Write-Host "Instalando dependencias do OTCv8..."
+          Write-Host "Instalando dependencias..."
 
           & $vcpkg install @packages
 
@@ -272,10 +293,8 @@ jobs:
           & $sevenZip x .\android_libs.7z -aoa -oC:\android
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao descompactar as bibliotecas Android."
+            throw "Falha ao extrair as bibliotecas Android."
           }
-
-          Write-Host "Bibliotecas Android extraidas."
 
       - name: Install Android SDK
         shell: pwsh
@@ -289,8 +308,6 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path $sdkRoot | Out-Null
           New-Item -ItemType Directory -Force -Path $extract | Out-Null
-
-          Write-Host "Baixando Android Command Line Tools..."
 
           Invoke-WebRequest `
             -Uri "https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip" `
@@ -331,18 +348,14 @@ jobs:
             throw "Falha ao aceitar licencas Android."
           }
 
-          Write-Host "Instalando Android SDK e NDK..."
-
           & $sdkManager "--sdk_root=$sdkRoot" `
             "platform-tools" `
-            "platforms;android-25" `
+            "platforms;android-30" `
             "ndk;21.4.7075529"
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao instalar pacotes Android."
           }
-
-          Write-Host "Android SDK instalado."
 
       - name: Build Android APK
         shell: pwsh
