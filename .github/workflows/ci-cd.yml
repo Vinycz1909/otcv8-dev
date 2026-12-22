@@ -23,19 +23,17 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Setup vcpkg
+      - name: Setup vcpkg and Boost 1.86 overlay
         shell: pwsh
         run: |
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
-
-          if (Test-Path $vcpkgRoot) {
-            Remove-Item $vcpkgRoot -Recurse -Force
-          }
+          $oldRoot = Join-Path $env:RUNNER_TEMP "vcpkg-boost-186"
+          $overlayRoot = Join-Path $env:RUNNER_TEMP "boost-overlay"
 
           git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao baixar o vcpkg."
+            throw "Falha ao baixar vcpkg."
           }
 
           Set-Location $vcpkgRoot
@@ -43,10 +41,36 @@ jobs:
           .\bootstrap-vcpkg.bat -disableMetrics
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao preparar o vcpkg."
+            throw "Falha ao preparar vcpkg."
           }
 
-          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+          git fetch --depth 1 origin 054637a
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao buscar ports antigos do Boost."
+          }
+
+          git worktree add --detach $oldRoot FETCH_HEAD
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao preparar versao antiga do Boost."
+          }
+
+          New-Item -ItemType Directory -Force -Path $overlayRoot | Out-Null
+
+          Get-ChildItem "$oldRoot\ports" -Directory -Filter "boost*" |
+            ForEach-Object {
+              Copy-Item $_.FullName (Join-Path $overlayRoot $_.Name) -Recurse -Force
+            }
+
+          if (!(Test-Path "$overlayRoot\boost\portfile.cmake")) {
+            throw "Overlay do Boost nao foi preparado corretamente."
+          }
+
+          "VCPKG_ROOT=$vcpkgRoot" | Out-File $env:GITHUB_ENV -Append
+          "BOOST_OVERLAY=$overlayRoot" | Out-File $env:GITHUB_ENV -Append
+
+          Write-Host "vcpkg preparado com ports Boost 1.86."
 
       - name: Install dependencies
         shell: pwsh
@@ -80,7 +104,9 @@ jobs:
             "liblzma"
           )
 
-          & $vcpkg install $packages --triplet=x86-windows-static
+          & $vcpkg install $packages `
+            --triplet=x86-windows-static `
+            "--overlay-ports=$env:BOOST_OVERLAY"
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao instalar dependencias."
@@ -104,7 +130,9 @@ jobs:
 
           $headers = @(
             "boost\system\config.hpp",
-            "boost\asio\io_service.hpp"
+            "boost\asio\io_service.hpp",
+            "boost\asio.hpp",
+            "boost\beast.hpp"
           )
 
           foreach ($header in $headers) {
@@ -117,7 +145,7 @@ jobs:
             Write-Host "Encontrado: $path"
           }
 
-          "BOOST_INCLUDE=$includeDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "BOOST_INCLUDE=$includeDir" | Out-File $env:GITHUB_ENV -Append
 
       - name: Compile DirectX and OpenGL
         timeout-minutes: 90
@@ -256,9 +284,9 @@ jobs:
           $env:ANDROID_SDK_ROOT = $sdkRoot
           $env:Path = "$latest\bin;$sdkRoot\platform-tools;$env:Path"
 
-          "ANDROID_HOME=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "ANDROID_SDK_ROOT=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "ANDROID_SDK_MANAGER=$sdkManager" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ANDROID_HOME=$sdkRoot" | Out-File $env:GITHUB_ENV -Append
+          "ANDROID_SDK_ROOT=$sdkRoot" | Out-File $env:GITHUB_ENV -Append
+          "ANDROID_SDK_MANAGER=$sdkManager" | Out-File $env:GITHUB_ENV -Append
 
           Write-Host "Aceitando licencas..."
 
