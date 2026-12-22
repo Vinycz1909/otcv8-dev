@@ -43,8 +43,10 @@ jobs:
           git checkout 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao selecionar a versao correta do vcpkg."
+            throw "Falha ao selecionar a versao do vcpkg."
           }
+
+          $env:VCPKG_FORCE_SYSTEM_BINARIES = "1"
 
           .\bootstrap-vcpkg.bat -disableMetrics
 
@@ -58,6 +60,8 @@ jobs:
         run: |
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
           $vcpkg = Join-Path $vcpkgRoot "vcpkg.exe"
+
+          $env:VCPKG_FORCE_SYSTEM_BINARIES = "1"
 
           $packages = @(
             "boost-iostreams",
@@ -111,7 +115,7 @@ jobs:
           Write-Host "Caminho: $boostHeader"
 
           if (!(Test-Path $boostHeader)) {
-            Write-Host "Arquivos encontrados na pasta Boost:"
+            Write-Host "Arquivos encontrados:"
             Get-ChildItem (Join-Path $vcpkgRoot "installed") -Recurse -Filter config.hpp -ErrorAction SilentlyContinue |
               Select-Object -First 30 -ExpandProperty FullName
 
