@@ -48,13 +48,19 @@ jobs:
             Remove-Item $vcpkgRoot -Recurse -Force
           }
 
-          git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
+          git clone https://github.com/microsoft/vcpkg.git $vcpkgRoot
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha ao baixar o vcpkg."
           }
 
           Set-Location $vcpkgRoot
+
+          git checkout 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao selecionar a versao compativel do vcpkg."
+          }
 
           $toolsXml = Join-Path $vcpkgRoot "scripts\vcpkgTools.xml"
 
@@ -139,6 +145,7 @@ jobs:
 
           $headers = @(
             "boost\system\config.hpp",
+            "boost\asio\io_service.hpp",
             "boost\asio.hpp",
             "boost\beast.hpp"
           )
