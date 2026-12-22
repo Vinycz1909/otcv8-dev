@@ -27,6 +27,16 @@ jobs:
       uses: microsoft/setup-msbuild@v1.0.2
       id: setup_msbuild
 
+    - name: Clean vcpkg directory
+      shell: pwsh
+      run: |
+        $vcpkgPath = "${{ runner.workspace }}\vcpkg"
+        if (Test-Path $vcpkgPath) {
+          Remove-Item -Recurse -Force $vcpkgPath
+        }
+
+
+    
     - name: Run vcpkg
       uses: lukka/run-vcpkg@v7
       with:
