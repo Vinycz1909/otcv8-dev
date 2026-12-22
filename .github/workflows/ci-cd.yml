@@ -219,31 +219,59 @@ jobs:
         shell: pwsh
         run: |
           $sdkRoot = "C:\Android\android-sdk"
+          $archive = Join-Path $env:RUNNER_TEMP "commandlinetools.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "android-cli-extract"
 
           New-Item -ItemType Directory -Force -Path $sdkRoot | Out-Null
+          New-Item -ItemType Directory -Force -Path $extract | Out-Null
 
-          $sdkManager = Get-ChildItem `
-            -Path "C:\Android","C:\hostedtoolcache\windows" `
-            -Filter sdkmanager.bat `
-            -Recurse `
-            -ErrorAction SilentlyContinue |
-            Select-Object -First 1
+          Write-Host "Baixando Android Command Line Tools..."
 
-          if (!$sdkManager) {
-            throw "sdkmanager.bat nao encontrado no runner."
+          Invoke-WebRequest `
+            -Uri "https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip" `
+            -OutFile $archive
+
+          if (!(Test-Path $archive)) {
+            throw "Falha ao baixar Android Command Line Tools."
           }
 
-          $sdkManagerPath = $sdkManager.FullName
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
 
-          Write-Host "SDK Manager: $sdkManagerPath"
+          $latest = Join-Path $sdkRoot "cmdline-tools\latest"
 
-          & $sdkManagerPath "--sdk_root=$sdkRoot" --licenses
+          New-Item -ItemType Directory -Force -Path $latest | Out-Null
+
+          Copy-Item `
+            -Path "$extract\cmdline-tools\*" `
+            -Destination $latest `
+            -Recurse -Force
+
+          $sdkManager = Join-Path $latest "bin\sdkmanager.bat"
+
+          if (!(Test-Path $sdkManager)) {
+            throw "sdkmanager.bat nao foi instalado corretamente."
+          }
+
+          $env:ANDROID_HOME = $sdkRoot
+          $env:ANDROID_SDK_ROOT = $sdkRoot
+          $env:Path = "$latest\bin;$sdkRoot\platform-tools;$env:Path"
+
+          "ANDROID_HOME=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ANDROID_SDK_ROOT=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ANDROID_SDK_MANAGER=$sdkManager" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+          Write-Host "Aceitando licencas..."
+
+          $answers = @("y") * 30
+          $answers | & $sdkManager "--sdk_root=$sdkRoot" --licenses
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao aceitar licencas do Android SDK."
+            throw "Falha ao aceitar licencas."
           }
 
-          & $sdkManagerPath "--sdk_root=$sdkRoot" `
+          Write-Host "Instalando pacotes Android..."
+
+          & $sdkManager "--sdk_root=$sdkRoot" `
             "platform-tools" `
             "platforms;android-30" `
             "ndk;21.4.7075529"
@@ -252,8 +280,7 @@ jobs:
             throw "Falha ao instalar pacotes Android."
           }
 
-          "ANDROID_HOME=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "ANDROID_SDK_ROOT=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Android SDK instalado com sucesso."
 
       - name: Build Android APK
         timeout-minutes: 60
