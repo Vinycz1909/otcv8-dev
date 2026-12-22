@@ -4,8 +4,8 @@ name: Build NTO Avus OTCv8
 on:
   push:
     branches:
-      - main
       - master
+      - main
   workflow_dispatch:
 
 jobs:
@@ -23,17 +23,21 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Setup vcpkg and Boost 1.86 overlay
+      - name: Download and prepare vcpkg
         shell: pwsh
         run: |
-          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
-          $oldRoot = Join-Path $env:RUNNER_TEMP "vcpkg-boost-186"
-          $overlayRoot = Join-Path $env:RUNNER_TEMP "boost-overlay"
+          $ErrorActionPreference = "Stop"
 
-          git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+
+          if (Test-Path $vcpkgRoot) {
+            Remove-Item $vcpkgRoot -Recurse -Force
+          }
+
+          git clone https://github.com/microsoft/vcpkg.git $vcpkgRoot
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao baixar vcpkg."
+            throw "Falha ao baixar o vcpkg."
           }
 
           Set-Location $vcpkgRoot
@@ -41,43 +45,49 @@ jobs:
           .\bootstrap-vcpkg.bat -disableMetrics
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao preparar vcpkg."
+            throw "Falha ao preparar o vcpkg."
           }
-
-          git fetch --depth 1 origin 054637a
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao buscar ports antigos do Boost."
-          }
-
-          git worktree add --detach $oldRoot FETCH_HEAD
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao preparar versao antiga do Boost."
-          }
-
-          New-Item -ItemType Directory -Force -Path $overlayRoot | Out-Null
-
-          Get-ChildItem "$oldRoot\ports" -Directory -Filter "boost*" |
-            ForEach-Object {
-              Copy-Item $_.FullName (Join-Path $overlayRoot $_.Name) -Recurse -Force
-            }
-
-          if (!(Test-Path "$overlayRoot\boost\portfile.cmake")) {
-            throw "Overlay do Boost nao foi preparado corretamente."
-          }
-
-          "VCPKG_ROOT=$vcpkgRoot" | Out-File $env:GITHUB_ENV -Append
-          "BOOST_OVERLAY=$overlayRoot" | Out-File $env:GITHUB_ENV -Append
-
-          Write-Host "vcpkg preparado com ports Boost 1.86."
 
       - name: Install dependencies
         shell: pwsh
-        timeout-minutes: 60
+        timeout-minutes: 90
         run: |
-          $vcpkgRoot = $env:VCPKG_ROOT
+          $ErrorActionPreference = "Stop"
+
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
           $vcpkg = Join-Path $vcpkgRoot "vcpkg.exe"
+
+          $env:VCPKG_FORCE_SYSTEM_BINARIES = "1"
+
+          Write-Host "Verificando 7-Zip..."
+
+          $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+
+          if (!$sevenZip) {
+            $sevenZipPath = "C:\Program Files\7-Zip\7z.exe"
+
+            if (Test-Path $sevenZipPath) {
+              $env:PATH = "C:\Program Files\7-Zip;$env:PATH"
+              $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+            }
+          }
+
+          if (!$sevenZip) {
+            choco install 7zip -y --no-progress
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "Falha ao instalar o 7-Zip."
+            }
+
+            $env:PATH = "C:\Program Files\7-Zip;$env:PATH"
+            $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+          }
+
+          if (!$sevenZip) {
+            throw "7-Zip nao encontrado."
+          }
+
+          Write-Host "7-Zip encontrado: $($sevenZip.Source)"
 
           $packages = @(
             "boost",
@@ -104,91 +114,108 @@ jobs:
             "liblzma"
           )
 
-          & $vcpkg install $packages `
-            --triplet=x86-windows-static `
-            "--overlay-ports=$env:BOOST_OVERLAY"
+          Write-Host "Instalando dependencias..."
+
+          & $vcpkg install @packages --triplet=x86-windows-static
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao instalar dependencias."
+            throw "Falha ao instalar as dependencias."
           }
 
       - name: Integrate vcpkg
         shell: pwsh
         run: |
-          $vcpkg = Join-Path $env:VCPKG_ROOT "vcpkg.exe"
+          $ErrorActionPreference = "Stop"
+
+          $vcpkg = Join-Path $env:RUNNER_TEMP "vcpkg\vcpkg.exe"
 
           & $vcpkg integrate install
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao integrar o vcpkg."
+            throw "Falha na integracao do vcpkg."
           }
 
-      - name: Verify Boost headers
+      - name: Prepare Boost compatibility
         shell: pwsh
         run: |
-          $includeDir = Join-Path $env:VCPKG_ROOT "installed\x86-windows-static\include"
+          $ErrorActionPreference = "Stop"
 
-          $headers = @(
-            "boost\system\config.hpp",
-            "boost\asio\io_service.hpp",
-            "boost\asio.hpp",
-            "boost\beast.hpp"
-          )
+          $includeDir = Join-Path $env:RUNNER_TEMP "vcpkg\installed\x86-windows-static\include"
 
-          foreach ($header in $headers) {
-            $path = Join-Path $includeDir $header
+          $boostHeader = Join-Path $includeDir "boost\system\config.hpp"
+          $asioHeader = Join-Path $includeDir "boost\asio.hpp"
+          $beastHeader = Join-Path $includeDir "boost\beast.hpp"
 
-            if (!(Test-Path $path)) {
-              throw "Header Boost nao encontrado: $path"
+          Write-Host "Verificando headers do Boost..."
+
+          foreach ($header in @($boostHeader, $asioHeader, $beastHeader)) {
+            if (!(Test-Path $header)) {
+              throw "Header Boost nao encontrado: $header"
             }
 
-            Write-Host "Encontrado: $path"
+            Write-Host "Encontrado: $header"
           }
 
-          "BOOST_INCLUDE=$includeDir" | Out-File $env:GITHUB_ENV -Append
+          $pch = "src\framework\pch.h"
+
+          if (!(Test-Path $pch)) {
+            throw "Arquivo src\framework\pch.h nao encontrado."
+          }
+
+          $content = Get-Content $pch -Raw
+
+          $content = $content -replace '(?m)^\s*#include\s*[<"]boost/asio/io_service\.hpp[>"]\s*\r?\n', ''
+
+          Set-Content -Path $pch -Value $content -Encoding UTF8
+
+          Write-Host "Compatibilidade do Boost preparada."
 
       - name: Compile DirectX and OpenGL
-        timeout-minutes: 90
         shell: pwsh
+        timeout-minutes: 90
         run: |
+          $ErrorActionPreference = "Stop"
+
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+          $installedDir = Join-Path $vcpkgRoot "installed"
+          $includeDir = Join-Path $installedDir "x86-windows-static\include"
+
+          $boostHeader = Join-Path $includeDir "boost\system\config.hpp"
+
+          if (!(Test-Path $boostHeader)) {
+            throw "Boost System nao encontrado."
+          }
+
+          $env:INCLUDE = "$includeDir;$env:INCLUDE"
+
+          Write-Host "Boost include: $includeDir"
+
           Set-Location vc16
 
-          $env:INCLUDE = "$env:BOOST_INCLUDE;$env:INCLUDE"
+          Write-Host "Compilando DirectX..."
 
-          MSBuild.exe otclient.sln /m `
-            /property:Configuration=DirectX `
-            /p:Platform=Win32 `
-            /p:VcpkgEnabled=true `
-            /p:VcpkgUseStatic=true `
-            /p:VcpkgAutoLink=true `
-            "/p:VcpkgRoot=$env:VCPKG_ROOT\" `
-            "/p:VcpkgInstalledDir=$env:VCPKG_ROOT\installed\" `
-            /p:VcpkgTriplet=x86-windows-static `
-            /p:BUILD_REVISION=${{ github.run_number }}
+          MSBuild.exe otclient.sln /m /property:Configuration=DirectX /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao DirectX."
           }
 
-          MSBuild.exe otclient.sln /m `
-            /property:Configuration=OpenGL `
-            /p:Platform=Win32 `
-            /p:VcpkgEnabled=true `
-            /p:VcpkgUseStatic=true `
-            /p:VcpkgAutoLink=true `
-            "/p:VcpkgRoot=$env:VCPKG_ROOT\" `
-            "/p:VcpkgInstalledDir=$env:VCPKG_ROOT\installed\" `
-            /p:VcpkgTriplet=x86-windows-static `
-            /p:BUILD_REVISION=${{ github.run_number }}
+          Write-Host "DirectX compilado com sucesso!"
+
+          Write-Host "Compilando OpenGL..."
+
+          MSBuild.exe otclient.sln /m /property:Configuration=OpenGL /p:Platform=Win32 /p:VcpkgEnabled=true /p:VcpkgUseStatic=true /p:VcpkgAutoLink=true "/p:VcpkgRoot=$vcpkgRoot\" "/p:VcpkgInstalledDir=$installedDir\" /p:VcpkgTriplet=x86-windows-static /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
             throw "Falha na compilacao OpenGL."
           }
 
+          Write-Host "OpenGL compilado com sucesso!"
+
       - name: Upload Windows binaries
         uses: actions/upload-artifact@v4
         with:
-          name: Download-Windows
+          name: NTO-Avus-Windows
           path: |
             **/otclient_gl.exe
             **/otclient_dx.exe
@@ -198,7 +225,7 @@ jobs:
   Android:
     name: Build Android version
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
@@ -212,127 +239,123 @@ jobs:
       - name: Create Android assets
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
+
           powershell -ExecutionPolicy Bypass -File .\create_android_assets.ps1
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao criar os arquivos Android."
+            throw "Falha ao criar os assets Android."
+          }
+
+      - name: Install 7-Zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+
+          if (!$sevenZip) {
+            choco install 7zip -y --no-progress
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "Falha ao instalar o 7-Zip."
+            }
+          }
+
+          $env:PATH = "C:\Program Files\7-Zip;$env:PATH"
+
+          if (!(Test-Path "C:\Program Files\7-Zip\7z.exe")) {
+            throw "7-Zip nao encontrado."
           }
 
       - name: Decompress Android libraries
         shell: pwsh
         run: |
-          $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+          $ErrorActionPreference = "Stop"
 
-          if (!$sevenZip) {
-            $sevenZipPath = "C:\Program Files\7-Zip\7z.exe"
-
-            if (Test-Path $sevenZipPath) {
-              $sevenZip = $sevenZipPath
-            }
-          } else {
-            $sevenZip = $sevenZip.Source
+          if (!(Test-Path ".\android_libs.7z")) {
+            throw "Arquivo android_libs.7z nao encontrado."
           }
 
-          if (!$sevenZip) {
-            throw "7-Zip nao encontrado no runner."
-          }
-
-          & $sevenZip x android_libs.7z -aoa -oC:\android
+          & "C:\Program Files\7-Zip\7z.exe" x .\android_libs.7z -aoa -oC:\android
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao descompactar as bibliotecas Android."
+            throw "Falha ao extrair as bibliotecas Android."
           }
 
       - name: Install Android SDK
         shell: pwsh
+        timeout-minutes: 40
         run: |
-          $sdkRoot = "C:\Android\android-sdk"
-          $archive = Join-Path $env:RUNNER_TEMP "commandlinetools.zip"
-          $extract = Join-Path $env:RUNNER_TEMP "android-cli-extract"
+          $ErrorActionPreference = "Stop"
 
-          New-Item -ItemType Directory -Force -Path $sdkRoot | Out-Null
-          New-Item -ItemType Directory -Force -Path $extract | Out-Null
+          $sdkRoot = "C:\Android\android-sdk"
+          $toolsZip = Join-Path $env:RUNNER_TEMP "android-command-line-tools.zip"
+          $toolsDir = Join-Path $sdkRoot "cmdline-tools\latest"
+
+          New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
 
           Write-Host "Baixando Android Command Line Tools..."
 
           Invoke-WebRequest `
             -Uri "https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip" `
-            -OutFile $archive
+            -OutFile $toolsZip
 
-          if (!(Test-Path $archive)) {
-            throw "Falha ao baixar Android Command Line Tools."
+          Expand-Archive -Path $toolsZip -DestinationPath $env:RUNNER_TEMP -Force
+
+          $downloadedTools = Join-Path $env:RUNNER_TEMP "cmdline-tools"
+
+          if (!(Test-Path (Join-Path $downloadedTools "bin\sdkmanager.bat"))) {
+            throw "sdkmanager.bat nao encontrado no pacote baixado."
           }
 
-          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          Copy-Item "$downloadedTools\*" $toolsDir -Recurse -Force
 
-          $latest = Join-Path $sdkRoot "cmdline-tools\latest"
-
-          New-Item -ItemType Directory -Force -Path $latest | Out-Null
-
-          Copy-Item `
-            -Path "$extract\cmdline-tools\*" `
-            -Destination $latest `
-            -Recurse -Force
-
-          $sdkManager = Join-Path $latest "bin\sdkmanager.bat"
-
-          if (!(Test-Path $sdkManager)) {
-            throw "sdkmanager.bat nao foi instalado corretamente."
-          }
+          $sdkManager = Join-Path $toolsDir "bin\sdkmanager.bat"
 
           $env:ANDROID_HOME = $sdkRoot
           $env:ANDROID_SDK_ROOT = $sdkRoot
-          $env:Path = "$latest\bin;$sdkRoot\platform-tools;$env:Path"
 
-          "ANDROID_HOME=$sdkRoot" | Out-File $env:GITHUB_ENV -Append
-          "ANDROID_SDK_ROOT=$sdkRoot" | Out-File $env:GITHUB_ENV -Append
-          "ANDROID_SDK_MANAGER=$sdkManager" | Out-File $env:GITHUB_ENV -Append
+          $licenses = 1..30 | ForEach-Object { "y" }
 
-          Write-Host "Aceitando licencas..."
-
-          $answers = @("y") * 30
-          $answers | & $sdkManager "--sdk_root=$sdkRoot" --licenses
+          $licenses | & $sdkManager "--sdk_root=$sdkRoot" --licenses
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao aceitar licencas."
+            throw "Falha ao aceitar as licencas do Android SDK."
           }
 
-          Write-Host "Instalando pacotes Android..."
-
-          & $sdkManager "--sdk_root=$sdkRoot" `
-            "platform-tools" `
-            "platforms;android-30" `
-            "ndk;21.4.7075529"
+          & $sdkManager "--sdk_root=$sdkRoot" "platform-tools" "platforms;android-30" "ndk;21.4.7075529"
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao instalar pacotes Android."
+            throw "Falha ao instalar os pacotes do Android SDK."
           }
 
-          Write-Host "Android SDK instalado com sucesso."
-
-      - name: Build Android APK
-        timeout-minutes: 60
+      - name: Build APK
         shell: pwsh
+        timeout-minutes: 90
         run: |
+          $ErrorActionPreference = "Stop"
+
           Set-Location android
 
           $env:ANDROID_HOME = "C:\Android\android-sdk"
           $env:ANDROID_SDK_ROOT = "C:\Android\android-sdk"
           $env:VS_NdkRoot = "C:\Android\android-sdk\ndk\21.4.7075529"
 
-          MSBuild.exe /m `
-            /p:Configuration=Release `
-            /p:Platform=ARM64 `
-            /p:BUILD_REVISION=${{ github.run_number }}
+          if (!(Test-Path $env:VS_NdkRoot)) {
+            throw "Android NDK nao encontrado: $env:VS_NdkRoot"
+          }
+
+          MSBuild.exe /m /p:Configuration=Release /p:Platform=ARM64 /p:BUILD_REVISION=${{ github.run_number }}
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Falha na compilacao Android."
+            throw "Falha ao compilar o APK."
           }
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: Download-Android
+          name: NTO-Avus-Android
           path: |
             **/otclientv8.apk
           if-no-files-found: error
