@@ -12,36 +12,46 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Setup MSBuild and add to PATH
-        uses: microsoft/setup-msbuild@v1.0.2
-        id: setup_msbuild
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
 
-      - name: Run vcpkg
-        uses: lukka/run-vcpkg@v7
-        with:
-          vcpkgDirectory: ${{ runner.workspace }}/vcpkg/
-          vcpkgTriplet: x86-windows-static
-          vcpkgGitCommitId: 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
-          vcpkgArguments: >
-            boost-iostreams boost-asio boost-beast boost-system boost-variant boost-lockfree boost-process boost-program-options boost-uuid boost-filesystem
-            luajit glew physfs openal-soft libogg libvorbis zlib libzip bzip2 openssl
+      - name: Install vcpkg dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vcpkgDir = "$env:RUNNER_WORKSPACE\vcpkg"
+
+          git clone https://github.com/microsoft/vcpkg.git $vcpkgDir
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar vcpkg" }
+
+          Set-Location $vcpkgDir
+
+          git checkout 3b3bd424827a1f7f4813216f6b32b6c61e386b2e
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao selecionar versão vcpkg" }
+
+          .\bootstrap-vcpkg.bat -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao preparar vcpkg" }
+
+          .\vcpkg.exe install boost-iostreams boost-asio boost-beast boost-system boost-variant boost-lockfree boost-process boost-program-options boost-uuid boost-filesystem luajit glew physfs openal-soft libogg libvorbis zlib libzip bzip2 openssl --triplet x86-windows-static
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar dependências" }
 
       - name: Integrate vcpkg
+        shell: pwsh
         run: |
-          ${{ runner.workspace }}/vcpkg/vcpkg integrate install
+          & "${{ runner.workspace }}\vcpkg\vcpkg.exe" integrate install
 
       - name: Compile otclient_dx
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           cd vc16
           MSBuild /property:Configuration=DirectX /p:BUILD_REVISION=${{ github.run_number }}
 
       - name: Compile otclient_gl
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           cd vc16
           MSBuild /property:Configuration=OpenGL /p:BUILD_REVISION=${{ github.run_number }}
@@ -62,15 +72,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Setup MSBuild and add to PATH
-        uses: microsoft/setup-msbuild@v1.0.2
-        id: setup_msbuild
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
 
       - name: Create data.zip for android
+        shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File .\create_android_assets.ps1
 
@@ -79,6 +89,7 @@ jobs:
           7z x android_libs.7z -aoa -oC:\android
 
       - name: Install android
+        shell: pwsh
         run: |
           $sdkRoot = "C:\Android\android-sdk"
           $sdkManager = "$sdkRoot\cmdline-tools\latest\bin\sdkmanager.bat"
@@ -87,7 +98,7 @@ jobs:
                                     -AndroidPackages "ndk;21.4.7075529"
 
       - name: Build for android
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: |
           cd android
           $env:VS_NdkRoot="C:\Android\android-sdk\ndk\21.4.7075529"
@@ -103,19 +114,19 @@ jobs:
 
   Mac:
     name: Build mac os version
-    runs-on: macos-11
+    runs-on: macos-13
     timeout-minutes: 120
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
       - name: Get latest CMake
         uses: lukka/get-cmake@latest
 
-      - name: MacOS - install physfs pkgconfig luajit xquartz
+      - name: Install dependencies
         run: brew install physfs pkgconfig luajit xquartz
 
       - name: Run vcpkg
@@ -151,20 +162,22 @@ jobs:
 
   Linux:
     name: Build linux version
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 120
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
       - name: Get latest CMake
         uses: lukka/get-cmake@latest
 
-      - name: Ubuntu - install opengl lua5.1 luajit
-        run: sudo apt update && sudo apt install -y libglew-dev liblua5.1-0-dev libluajit-5.1-dev
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y libglew-dev liblua5.1-0-dev libluajit-5.1-dev
 
       - name: Run vcpkg
         uses: lukka/run-vcpkg@v7
