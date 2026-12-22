@@ -23,6 +23,32 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
+      - name: Configure Git for vcpkg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $git = Get-Command git.exe -ErrorAction SilentlyContinue
+
+          if (!$git) {
+            $gitPath = "C:\Program Files\Git\cmd"
+
+            if (!(Test-Path "$gitPath\git.exe")) {
+              throw "Git nao encontrado no runner."
+            }
+          }
+          else {
+            $gitPath = Split-Path $git.Source
+          }
+
+          $env:PATH = "$gitPath;$env:PATH"
+
+          "$gitPath" | Out-File $env:GITHUB_PATH -Append
+
+          git --version
+
+          Write-Host "Git configurado para o vcpkg."
+
       - name: Install 7-Zip
         shell: pwsh
         run: |
